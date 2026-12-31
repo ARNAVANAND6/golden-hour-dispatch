@@ -1,0 +1,73 @@
+"""Made-up cities and call streams for experiments. Nothing here is real-world data."""
+
+from __future__ import annotations
+
+import random
+
+from .dispatch import Ambulance, Emergency, Hospital
+from .graph import RoadGraph
+from .simulate import Call
+
+# Relative call volume for each hour from midnight: quiet nights, busy evenings.
+# These weights are an assumption, not a measurement.
+HOURLY_WEIGHTS = (
+    [0.5] * 6 + [0.9, 1.1, 1.3, 1.2, 1.1, 1.1] + [1.1, 1.1, 1.1, 1.2, 1.3, 1.5]
+    + [1.6, 1.5, 1.3, 1.1, 0.8, 0.6]
+)
+
+
+def grid_city(size: int = 10, spacing_km: float = 0.8) -> RoadGraph:
+    """Square street grid where every third street is a faster main road."""
+    if size < 2:
+        raise ValueError("size must be at least 2")
+    graph = RoadGraph()
+    step = spacing_km / 111.195  # degrees; close enough to square near the equator
+    for r in range(size):
+        for c in range(size):
+            graph.add_node(f"{r},{c}", r * step, c * step)
+    for r in range(size):
+        for c in range(size):
+            if c + 1 < size:
+                graph.add_road(f"{r},{c}", f"{r},{c + 1}", 45 if r % 3 == 0 else 22)
+            if r + 1 < size:
+                graph.add_road(f"{r},{c}", f"{r + 1},{c}", 45 if c % 3 == 0 else 22)
+    return graph
+
+
+def place_fleet(
+    size: int, ambulances: int, rng: random.Random, advanced_share: float = 0.3
+) -> list[Ambulance]:
+    """Random bases. At least one crew is advanced so every call can be served."""
+    advanced = max(1, round(ambulances * advanced_share))
+    return [
+        Ambulance(f"A{i + 1}", f"{rng.randrange(size)},{rng.randrange(size)}", i < advanced)
+        for i in range(ambulances)
+    ]
+
+
+def place_hospitals(size: int) -> list[Hospital]:
+    near, far = size // 4, size - 1 - size // 4
+    return [
+        Hospital("Central", f"{size // 2},{size // 2}", 40, frozenset({"trauma", "cardiac"})),
+        Hospital("North", f"{far},{near}", 25, frozenset({"cardiac"})),
+        Hospital("South", f"{near},{far}", 25, frozenset({"trauma"})),
+    ]
+
+
+def daily_calls(size: int, per_day: float, rng: random.Random, days: int = 1) -> list[Call]:
+    """Random arrivals whose rate follows HOURLY_WEIGHTS (a non-homogeneous Poisson process)."""
+    if per_day <= 0:
+        raise ValueError("per_day must be positive")
+    peak = max(HOURLY_WEIGHTS)
+    peak_per_minute = per_day * peak / sum(HOURLY_WEIGHTS) / 60
+    calls = []
+    minute = 0.0
+    while True:
+        # Thinning: draw at the peak rate, then keep each arrival in proportion to its hour.
+        minute += rng.expovariate(peak_per_minute)
+        if minute >= days * 1440:
+            return calls
+        if rng.random() * peak < HOURLY_WEIGHTS[int(minute // 60) % 24]:
+            node = f"{rng.randrange(size)},{rng.randrange(size)}"
+            service = rng.choices([None, "trauma", "cardiac"], [6, 2, 2])[0]
+            calls.append(Call(minute, Emergency(node, rng.random() < 0.25, service)))
