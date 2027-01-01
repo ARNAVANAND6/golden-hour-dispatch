@@ -4,6 +4,12 @@ After a serious injury, the first hour matters most. This project works out whic
 ambulance should go to a patient, and which hospital they should be taken to, using
 travel time on a road network instead of straight-line distance.
 
+It is built for India first. India's National Ambulance Services guideline sets a response
+time of [up to 20 minutes, moving towards 10](https://nhm.gov.in/New-Update-2025-26/NAS-Guidline/NAS-guidline-June-2026.pdf),
+while a 10 km drive in Bengaluru took [36 minutes on average in 2025](https://www.tomtom.com/traffic-index/city/bengaluru).
+City profiles hold everything local, so the same engine works for other countries. London
+is included as the second example.
+
 ## What works today
 
 - Directed road graph with one-way streets and per-road speeds
@@ -11,14 +17,17 @@ travel time on a road network instead of straight-line distance.
 - Ambulance choice by crew level (basic or advanced life support) and availability
 - Hospital choice by free beds and service, such as trauma or cardiac
 - Simulation of whole days of calls, including queues, busy crews and full hospitals
-- A command line tool for single dispatches and simulations
+- City profiles with sources for speeds, targets and crew mix: Bengaluru (default), London
+- Three dispatch policies, compared on identical calls
+- A command line tool for single dispatches, simulations and policy comparisons
 
 ## Try it
 
 ```bash
 pip install -e ".[dev]"
 golden-hour plan examples/small_city.json
-golden-hour simulate --ambulances 8 --days 30
+golden-hour simulate --city bengaluru --ambulances 12
+golden-hour compare --city london
 pytest
 ```
 
@@ -32,24 +41,49 @@ Total driving time: 12.1 min
 
 The example city is made up. It is not real hospital or ambulance data.
 
+## Which dispatch rule works best?
+
+- **nearest**: serve calls in order of arrival and send the closest suitable crew.
+- **priority**: same, but life-threatening calls jump the queue.
+- **reserve**: priority queue, and a patient who does not need an advanced life support crew
+  gets a basic one unless that takes over 10 minutes longer.
+
+Pooled over 20 random seeds of 7 days each, with 12 ambulances and about 80 calls a day
+(`golden-hour compare`). P1 means life-threatening and P3 means the call can safely wait.
+
+| Bengaluru profile | P1 mean | P1 90th percentile | P1 within 20 min | All calls mean | P3 mean |
+|---|---:|---:|---:|---:|---:|
+| nearest | 18.9 min | 45.6 min | 73.7% | 11.6 min | 7.4 min |
+| priority | 17.4 min | 41.0 min | 73.9% | 11.6 min | 7.4 min |
+| reserve | 15.4 min | 31.2 min | 78.4% | 11.1 min | 8.0 min |
+
+Jumping the queue alone helps little, because P1 patients mostly wait for one of the few
+advanced crews. Keeping those crews free cuts the P1 90th percentile by about a third and
+costs P3 patients about half a minute. Penalties from 5 to 30 minutes, tried on separate
+seeds, all beat no penalty, with little gain beyond 10.
+
+With the London profile the gain for P1 is smaller (mean 10.6 to 10.1 min), and the mean
+over all calls gets worse (8.4 to 9.1 min). Advanced crews are less scarce there, so
+holding them back is not clearly worth it.
+
 ## How many ambulances are enough?
 
-Same 2,473 calls over 30 simulated days, on a 10 by 10 grid of streets 0.8 km apart, with
-only the number of ambulances changed (`golden-hour simulate --ambulances N --days 30`):
+The same 2,421 calls over 30 days in the Bengaluru profile, using the nearest rule
+(`golden-hour simulate --ambulances N --days 30`):
 
-| Ambulances | Mean response | 90th percentile | Reached within 10 min |
+| Ambulances (advanced) | Mean response | 90th percentile | Within 20 min |
 |---:|---:|---:|---:|
-| 4 | 74.7 min | 203.4 min | 30.0% |
-| 5 | 21.9 min | 61.1 min | 54.2% |
-| 6 | 12.3 min | 32.9 min | 72.1% |
-| 8 | 8.7 min | 17.8 min | 84.4% |
-| 10 | 5.0 min | 8.6 min | 93.5% |
-| 12 | 4.0 min | 7.5 min | 97.6% |
+| 8 (1) | 53.8 min | 152.1 min | 70.5% |
+| 10 (2) | 14.2 min | 27.7 min | 84.5% |
+| 12 (2) | 12.4 min | 21.8 min | 88.0% |
+| 15 (2) | 11.2 min | 20.5 min | 90.0% |
+| 18 (3) | 7.1 min | 13.3 min | 96.2% |
 
-With 4 crews, callers mostly wait for someone to become free, so delays pile up. Going from
-4 to 6 cuts the mean by over 80%, while going from 10 to 12 saves about a minute. The city,
-base locations and call pattern are made up and come from a single random seed, so read
-the shape of the curve, not the exact numbers.
+The big steps come when an advanced crew is added, not just any crew.
+
+These cities use a made-up 10 by 10 street grid with typical local speeds. Call volume, the
+mix of priorities, base locations and London's crew mix are assumptions. Read the results
+as a comparison between rules, not as a forecast for either city.
 
 ## How it works
 
@@ -62,19 +96,19 @@ A* uses the straight-line distance at the fastest speed in the network. That est
 never too high, so the route it returns is still the fastest one.
 
 The simulation keeps a heap of events: a call arrives, a crew returns to base, a bed frees
-up. After each event it tries the waiting calls, oldest first. A call that needs something
+up. After each event it tries the waiting calls, in the order the policy sets. A call that needs something
 unavailable, such as an advanced crew, does not hold up the calls behind it.
 
 ## Limits
 
-- Travel times use fixed road speeds. There is no live traffic yet.
-- Each emergency is planned alone, without holding crews back for later calls.
-- Crews take a new call only after returning to base, and calls have no severity order.
+- Travel times use fixed all-day average speeds for ordinary traffic. Rush hour, live
+  traffic and sirens are not modelled.
+- A basic crew is never sent ahead to start care while an advanced crew is on its way.
+- Crews take a new call only after returning to base.
 - Time on scene, handover time and bed stay are fixed values.
 - This is a learning project, not a certified emergency system.
 
 ## Planned
 
-- Comparison of dispatch policies on response time
 - Road import from OpenStreetMap
 - HTTP API and live map
