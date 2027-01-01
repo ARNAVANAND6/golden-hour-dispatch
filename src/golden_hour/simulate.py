@@ -28,6 +28,21 @@ class Timings:
 
 
 @dataclass(frozen=True)
+class Policy:
+    """Rules for who is served next and by which crew."""
+
+    name: str
+    priority_queue: bool = False  # serve waiting calls by priority instead of arrival
+    advanced_penalty: float = 0  # see dispatch.assign
+
+
+NEAREST = Policy("nearest")
+PRIORITY = Policy("priority", priority_queue=True)
+RESERVE = Policy("reserve", priority_queue=True, advanced_penalty=10)
+POLICIES = {p.name: p for p in (NEAREST, PRIORITY, RESERVE)}
+
+
+@dataclass(frozen=True)
 class Trip:
     call: Call
     ambulance_id: str
@@ -47,6 +62,12 @@ class Trip:
 class Report:
     trips: tuple[Trip, ...]
     unserved: tuple[Call, ...]
+
+    def for_priority(self, priority: int) -> Report:
+        return Report(
+            tuple(t for t in self.trips if t.call.emergency.priority == priority),
+            tuple(c for c in self.unserved if c.emergency.priority == priority),
+        )
 
     def mean_response(self) -> float:
         return fmean(t.response_minutes for t in self.trips)
@@ -74,8 +95,9 @@ def simulate(
     ambulances: list[Ambulance],
     hospitals: list[Hospital],
     timings: Timings = Timings(),
+    policy: Policy = NEAREST,
 ) -> Report:
-    """Serve every call in order of arrival, making callers wait when nothing suitable is free.
+    """Serve every call, making callers wait when nothing suitable is free.
 
     A crew drives to the patient, treats them, drives to hospital, hands over, and returns to
     its base before taking another call. A hospital bed is held from the moment of dispatch.
@@ -101,7 +123,13 @@ def simulate(
 
     def dispatch(call: Call, now: float) -> bool:
         try:
-            plan = assign(graph, call.emergency, list(crews.values()), list(beds.values()))
+            plan = assign(
+                graph,
+                call.emergency,
+                list(crews.values()),
+                list(beds.values()),
+                policy.advanced_penalty,
+            )
         except NoAssignmentError:
             return False
         crew, hospital = plan.ambulance, plan.hospital
@@ -127,7 +155,10 @@ def simulate(
             crews[payload] = replace(crews[payload], available=True)
         else:
             beds[payload] = replace(beds[payload], beds=beds[payload].beds + 1)
-        # Oldest first. A call that still cannot be served does not block the ones behind it.
+        # Calls are added in arrival order and sorting is stable, so equals stay oldest first.
+        if policy.priority_queue:
+            waiting.sort(key=lambda c: c.emergency.priority)
+        # A call that still cannot be served does not block the ones behind it.
         waiting = [call for call in waiting if not dispatch(call, now)]
 
     return Report(tuple(trips), tuple(waiting))

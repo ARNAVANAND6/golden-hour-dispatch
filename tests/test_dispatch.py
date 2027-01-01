@@ -51,3 +51,16 @@ def test_direction_matters_on_one_way_roads():
     crews = [Ambulance("wrong-way", "crew"), Ambulance("ok", "other")]
     got = assign(g, Emergency("patient"), crews, [Hospital("h", "other", 1)])
     assert got.ambulance.id == "ok"
+
+
+def test_penalty_sends_a_basic_crew_unless_it_is_much_further(line):
+    crews = [Ambulance("als", "b", advanced=True), Ambulance("basic", "a")]
+    step = line.route("a", "b").minutes
+
+    def chosen(penalty, **needs):
+        return assign(line, Emergency("c", **needs), crews, HOSPITALS, penalty).ambulance.id
+
+    assert chosen(0) == "als"
+    assert chosen(step * 1.1) == "basic"
+    assert chosen(step * 0.9) == "als"
+    assert chosen(step * 1.1, needs_advanced=True) == "als"

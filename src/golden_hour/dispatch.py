@@ -26,6 +26,7 @@ class Hospital:
 @dataclass(frozen=True)
 class Emergency:
     node: str
+    priority: int = 2  # 1 life-threatening, 2 urgent, 3 can safely wait
     needs_advanced: bool = False
     service: str | None = None  # e.g. "trauma", "cardiac"
 
@@ -52,18 +53,23 @@ def assign(
     emergency: Emergency,
     ambulances: list[Ambulance],
     hospitals: list[Hospital],
+    advanced_penalty: float = 0,
 ) -> Assignment:
     """Pick the fastest suitable ambulance, then the fastest suitable hospital.
 
     The two legs share only the patient's location, so choosing each one
     separately also gives the lowest total travel time.
+
+    advanced_penalty is how many minutes longer a patient who does not need an advanced crew
+    may wait for a basic one, so that the advanced crew stays free.
     """
-    inbound = graph.minutes_to(emergency.node)
-    crews = [
-        a
-        for a in ambulances
-        if a.available and a.node in inbound and (a.advanced or not emergency.needs_advanced)
+    suitable = [
+        a for a in ambulances if a.available and (a.advanced or not emergency.needs_advanced)
     ]
+    if not suitable:
+        raise NoAssignmentError("no suitable ambulance is free")
+    inbound = graph.minutes_to(emergency.node)
+    crews = [a for a in suitable if a.node in inbound]
     if not crews:
         raise NoAssignmentError("no suitable ambulance can reach the patient")
 
@@ -78,8 +84,12 @@ def assign(
     if not options:
         raise NoAssignmentError("no suitable hospital with a free bed is reachable")
 
-    # On a tie, keep advanced crews free for patients who need them.
-    crew = min(crews, key=lambda a: (inbound[a.node], a.advanced, a.id))
+    def crew_cost(a: Ambulance) -> tuple[float, bool, str]:
+        wasted = a.advanced and not emergency.needs_advanced
+        # On a tie, still keep advanced crews free for patients who need them.
+        return inbound[a.node] + (advanced_penalty if wasted else 0), a.advanced, a.id
+
+    crew = min(crews, key=crew_cost)
     hospital = min(options, key=lambda h: (outbound[h.node], h.id))
     return Assignment(
         crew,

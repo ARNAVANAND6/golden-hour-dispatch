@@ -6,6 +6,7 @@ import random
 
 from .dispatch import Ambulance, Emergency, Hospital
 from .graph import RoadGraph
+from .profiles import BENGALURU, CityProfile
 from .simulate import Call
 
 # Relative call volume for each hour from midnight: quiet nights, busy evenings.
@@ -16,11 +17,19 @@ HOURLY_WEIGHTS = (
 )
 
 
-def grid_city(size: int = 10, spacing_km: float = 0.8) -> RoadGraph:
+# Assumed share of calls at each priority, and how often each needs an advanced crew.
+PRIORITY_SHARES = {1: 0.25, 2: 0.5, 3: 0.25}
+NEEDS_ADVANCED = {1: 0.5, 2: 0.1, 3: 0.0}
+
+
+def grid_city(
+    size: int = 10, spacing_km: float = 0.8, profile: CityProfile = BENGALURU
+) -> RoadGraph:
     """Square street grid where every third street is a faster main road."""
     if size < 2:
         raise ValueError("size must be at least 2")
     graph = RoadGraph()
+    main, side = profile.main_kmh, profile.side_kmh
     step = spacing_km / 111.195  # degrees; close enough to square near the equator
     for r in range(size):
         for c in range(size):
@@ -28,14 +37,14 @@ def grid_city(size: int = 10, spacing_km: float = 0.8) -> RoadGraph:
     for r in range(size):
         for c in range(size):
             if c + 1 < size:
-                graph.add_road(f"{r},{c}", f"{r},{c + 1}", 45 if r % 3 == 0 else 22)
+                graph.add_road(f"{r},{c}", f"{r},{c + 1}", main if r % 3 == 0 else side)
             if r + 1 < size:
-                graph.add_road(f"{r},{c}", f"{r + 1},{c}", 45 if c % 3 == 0 else 22)
+                graph.add_road(f"{r},{c}", f"{r + 1},{c}", main if c % 3 == 0 else side)
     return graph
 
 
 def place_fleet(
-    size: int, ambulances: int, rng: random.Random, advanced_share: float = 0.3
+    size: int, ambulances: int, rng: random.Random, advanced_share: float = BENGALURU.advanced_share
 ) -> list[Ambulance]:
     """Random bases. At least one crew is advanced so every call can be served."""
     advanced = max(1, round(ambulances * advanced_share))
@@ -70,4 +79,6 @@ def daily_calls(size: int, per_day: float, rng: random.Random, days: int = 1) ->
         if rng.random() * peak < HOURLY_WEIGHTS[int(minute // 60) % 24]:
             node = f"{rng.randrange(size)},{rng.randrange(size)}"
             service = rng.choices([None, "trauma", "cardiac"], [6, 2, 2])[0]
-            calls.append(Call(minute, Emergency(node, rng.random() < 0.25, service)))
+            priority = rng.choices([*PRIORITY_SHARES], [*PRIORITY_SHARES.values()])[0]
+            advanced = rng.random() < NEEDS_ADVANCED[priority]
+            calls.append(Call(minute, Emergency(node, priority, advanced, service)))

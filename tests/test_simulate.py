@@ -5,7 +5,8 @@ import pytest
 
 from golden_hour.dispatch import Ambulance, Emergency, Hospital
 from golden_hour.graph import RoadGraph
-from golden_hour.simulate import Call, Timings, simulate
+from golden_hour.profiles import PROFILES
+from golden_hour.simulate import NEAREST, PRIORITY, Call, Timings, simulate
 from golden_hour.synthetic import (
     HOURLY_WEIGHTS,
     daily_calls,
@@ -75,6 +76,28 @@ def test_metrics(road):
     assert report.mean_response() == pytest.approx((4 * 10 + 64) / 5)
 
 
+def test_priority_policy_serves_the_life_threatening_call_first(road):
+    calls = [Call(0, Emergency("patient")), Call(1, Emergency("patient", priority=3)),
+             Call(2, Emergency("patient", priority=1))]
+
+    def order(policy):
+        report = simulate(road, calls, [Ambulance("a", "base")],
+                          [Hospital("h", "hospital", 9)], TIMES, policy)
+        return [t.call.emergency.priority for t in report.trips]
+
+    assert order(NEAREST) == [2, 3, 1]
+    assert order(PRIORITY) == [2, 1, 3]
+
+
+def test_report_for_one_priority(road):
+    calls = [Call(0, Emergency("patient", priority=1)),
+             Call(1, Emergency("patient", priority=1, service="burns")),
+             Call(2, Emergency("patient", priority=3))]
+    report = simulate(road, calls, [Ambulance("a", "base")], [Hospital("h", "hospital", 9)], TIMES)
+    urgent = report.for_priority(1)
+    assert (len(urgent.trips), len(urgent.unserved)) == (1, 1)
+
+
 def test_rejects_duplicate_ids(road):
     with pytest.raises(ValueError, match="unique"):
         simulate(road, [], [Ambulance("a", "base")] * 2, [])
@@ -112,3 +135,16 @@ def test_call_volume_and_daily_shape():
     assert len(calls) / 200 == pytest.approx(100, rel=0.03)
     evening = sum(18 <= c.minute / 60 % 24 < 19 for c in calls) / len(calls)
     assert evening == pytest.approx(HOURLY_WEIGHTS[18] / sum(HOURLY_WEIGHTS), rel=0.1)
+
+
+@pytest.mark.parametrize("profile", PROFILES.values(), ids=PROFILES)
+def test_profile_grid_speed_is_near_the_published_average(profile):
+    g = grid_city(10, profile=profile)
+    rng = random.Random(0)
+    minutes = km = 0.0
+    for _ in range(200):
+        a, b = ((rng.randrange(10), rng.randrange(10)) for _ in range(2))
+        minutes += g.route(f"{a[0]},{a[1]}", f"{b[0]},{b[1]}").minutes
+        km += 0.8 * (abs(a[0] - b[0]) + abs(a[1] - b[1]))
+    published = {"bengaluru": 16.6, "london": 17.0}[profile.name]
+    assert km / minutes * 60 == pytest.approx(published, rel=0.1)
