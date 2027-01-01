@@ -27,3 +27,11 @@ def test_simulate_prints_response_times(capsys):
 def test_simulate_rejects_bad_city(capsys):
     assert main(["simulate", "--size", "1"]) == 1
     assert "size" in capsys.readouterr().err
+
+
+def test_compare_lists_every_policy(capsys):
+    assert main(["compare", "--city", "london", "--size", "6", "--runs", "2", "--days", "1"]) == 0
+    out = capsys.readouterr().out
+    for name in ["nearest", "priority", "reserve"]:
+        assert name in out
+    assert "P1 in 15" in out

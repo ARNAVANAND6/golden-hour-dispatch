@@ -10,7 +10,8 @@ from pathlib import Path
 
 from .dispatch import Ambulance, Emergency, Hospital, NoAssignmentError, assign
 from .graph import RoadGraph
-from .simulate import simulate
+from .profiles import PROFILES
+from .simulate import POLICIES, Policy, Report, simulate
 from .synthetic import daily_calls, grid_city, place_fleet, place_hospitals
 
 
@@ -41,18 +42,53 @@ def plan(args: argparse.Namespace) -> None:
     print(f"Total driving time: {result.travel_minutes:.1f} min")
 
 
-def run_simulation(args: argparse.Namespace) -> None:
+def one_run(args: argparse.Namespace, policy: Policy, seed: int) -> Report:
+    city = PROFILES[args.city]
     # Separate generators, so changing the fleet size leaves the calls the same.
-    calls = daily_calls(args.size, args.calls, random.Random(args.seed), args.days)
-    fleet = place_fleet(args.size, args.ambulances, random.Random(f"fleet-{args.seed}"))
-    report = simulate(grid_city(args.size), calls, fleet, place_hospitals(args.size))
-    print(f"Calls: {len(calls)} over {args.days} day(s), {len(report.unserved)} unserved")
+    calls = daily_calls(args.size, args.calls, random.Random(seed), args.days)
+    fleet = place_fleet(
+        args.size, args.ambulances, random.Random(f"fleet-{seed}"), city.advanced_share
+    )
+    graph = grid_city(args.size, profile=city)
+    return simulate(graph, calls, fleet, place_hospitals(args.size), policy=policy)
+
+
+def run_simulation(args: argparse.Namespace) -> None:
+    city = PROFILES[args.city]
+    target = city.target_minutes if args.target is None else args.target
+    report = one_run(args, POLICIES[args.policy], args.seed)
+    total = len(report.trips) + len(report.unserved)
+    print(f"City: {city.name}, {city.country} (made-up street grid, typical local speeds)")
+    print(f"Calls: {total} over {args.days} day(s), {len(report.unserved)} unserved")
     if not report.trips:
         return
     print(f"Mean response: {report.mean_response():.1f} min")
     print(f"Median response: {report.percentile_response(50):.1f} min")
     print(f"90th percentile response: {report.percentile_response(90):.1f} min")
-    print(f"Reached within {args.target:g} min: {report.share_within(args.target):.1%}")
+    print(f"Reached within {target:g} min: {report.share_within(target):.1%}")
+
+
+def compare(args: argparse.Namespace) -> None:
+    """Run every policy on the same seeds, so they face identical calls and fleets."""
+    city = PROFILES[args.city]
+    target = city.target_minutes if args.target is None else args.target
+    print(f"{args.runs} runs of {args.days} day(s), {args.ambulances} ambulances, {city.name}")
+    print("Priority 1 is life-threatening. Times in minutes.")
+    print(f"{'policy':<10}{'P1 mean':>9}{'P1 p90':>9}{f'P1 in {target:g}':>10}{'all mean':>10}"
+          f"{'P3 mean':>9}")
+    for policy in POLICIES.values():
+        runs = [one_run(args, policy, args.seed + i) for i in range(args.runs)]
+        pooled = Report(
+            tuple(t for r in runs for t in r.trips), tuple(c for r in runs for c in r.unserved)
+        )
+        first, last = pooled.for_priority(1), pooled.for_priority(3)
+        if not first.trips or not last.trips:
+            raise ValueError("too few calls to compare; raise --calls, --days or --runs")
+        print(
+            f"{policy.name:<10}{first.mean_response():>9.1f}{first.percentile_response(90):>9.1f}"
+            f"{first.share_within(target):>10.1%}{pooled.mean_response():>10.1f}"
+            f"{last.mean_response():>9.1f}"
+        )
 
 
 def positive_int(text: str) -> int:
@@ -70,14 +106,22 @@ def main(argv: list[str] | None = None) -> int:
     one.add_argument("scenario", type=Path, help="scenario JSON file")
     one.set_defaults(run=plan)
 
-    sim = commands.add_parser("simulate", help="simulate calls in a made-up grid city")
-    sim.add_argument("--ambulances", type=positive_int, default=8)
-    sim.add_argument("--calls", type=float, default=80, help="average calls per day")
-    sim.add_argument("--days", type=positive_int, default=1)
-    sim.add_argument("--size", type=positive_int, default=10, help="streets per side")
-    sim.add_argument("--target", type=float, default=10, help="response target in minutes")
-    sim.add_argument("--seed", type=int, default=0)
+    shared = argparse.ArgumentParser(add_help=False)
+    shared.add_argument("--city", choices=PROFILES, default="bengaluru")
+    shared.add_argument("--ambulances", type=positive_int, default=12)
+    shared.add_argument("--calls", type=float, default=80, help="average calls per day")
+    shared.add_argument("--days", type=positive_int, default=7)
+    shared.add_argument("--size", type=positive_int, default=10, help="streets per side")
+    shared.add_argument("--target", type=float, help="response target in minutes")
+    shared.add_argument("--seed", type=int, default=0)
+
+    sim = commands.add_parser("simulate", parents=[shared], help="simulate days of calls")
+    sim.add_argument("--policy", choices=POLICIES, default="nearest")
     sim.set_defaults(run=run_simulation)
+
+    versus = commands.add_parser("compare", parents=[shared], help="compare dispatch policies")
+    versus.add_argument("--runs", type=positive_int, default=20, help="random seeds to pool")
+    versus.set_defaults(run=compare)
 
     args = parser.parse_args(argv)
     try:
