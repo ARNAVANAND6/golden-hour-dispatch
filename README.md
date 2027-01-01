@@ -6,9 +6,11 @@ travel time on a road network instead of straight-line distance.
 
 It is built for India first. India's National Ambulance Services guideline sets a response
 time of [up to 20 minutes, moving towards 10](https://nhm.gov.in/New-Update-2025-26/NAS-Guidline/NAS-guidline-June-2026.pdf),
-while a 10 km drive in Bengaluru took [36 minutes on average in 2025](https://www.tomtom.com/traffic-index/city/bengaluru).
+while in 2025 an average 10 km drive took [36 minutes in Bengaluru](https://www.tomtom.com/traffic-index/city/bengaluru),
+[29 in Mumbai](https://www.tomtom.com/traffic-index/city/mumbai) and
+[24 in Delhi](https://www.tomtom.com/traffic-index/city/new-delhi).
 City profiles hold everything local, so the same engine works for other countries. London
-is included as the second example.
+is included as the example from abroad.
 
 ## What works today
 
@@ -17,7 +19,8 @@ is included as the second example.
 - Ambulance choice by crew level (basic or advanced life support) and availability
 - Hospital choice by free beds and service, such as trauma or cardiac
 - Simulation of whole days of calls, including queues, busy crews and full hospitals
-- City profiles with sources for speeds, targets and crew mix: Bengaluru (default), London
+- City profiles with sources for speeds, targets and crew mix: Mumbai, Delhi, Bengaluru
+  (default) and London
 - Three dispatch policies, compared on identical calls
 - A command line tool for single dispatches, simulations and policy comparisons
 
@@ -62,6 +65,17 @@ advanced crews. Keeping those crews free cuts the P1 90th percentile by about a 
 costs P3 patients about half a minute. Penalties from 5 to 30 minutes, tried on separate
 seeds, all beat no penalty, with little gain beyond 10.
 
+The same rule wins in all three Indian cities. P1 calls with the same settings:
+
+| City | Mean, nearest | Mean, reserve | Within 20 min, nearest | Within 20 min, reserve |
+|---|---:|---:|---:|---:|
+| Mumbai | 14.2 min | 11.8 min | 83.0% | 88.2% |
+| Delhi | 11.7 min | 9.5 min | 86.9% | 92.4% |
+| Bengaluru | 18.9 min | 15.4 min | 73.7% | 78.4% |
+
+All three use the same grid, calls and crews, so the gaps between them come only from
+traffic speed.
+
 With the London profile the gain for P1 is smaller (mean 10.6 to 10.1 min), and the mean
 over all calls gets worse (8.4 to 9.1 min). Advanced crews are less scarce there, so
 holding them back is not clearly worth it.
@@ -83,7 +97,7 @@ The big steps come when an advanced crew is added, not just any crew.
 
 These cities use a made-up 10 by 10 street grid with typical local speeds. Call volume, the
 mix of priorities, base locations and London's crew mix are assumptions. Read the results
-as a comparison between rules, not as a forecast for either city.
+as a comparison between rules, not as a forecast for any city.
 
 ## How it works
 

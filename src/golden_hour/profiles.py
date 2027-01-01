@@ -5,7 +5,7 @@ Each profile keeps its sources beside it. Values without a source are assumption
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -39,6 +39,31 @@ BENGALURU = CityProfile(
     ),
 )
 
+# The same national norms apply, so only the traffic differs.
+MUMBAI = replace(
+    BENGALURU,
+    name="mumbai",
+    main_kmh=25,
+    side_kmh=16.3,
+    sources=(
+        # 10 km took 28 min 51 s on average in 2025, which is 20.8 km/h.
+        "https://www.tomtom.com/traffic-index/city/mumbai",
+        BENGALURU.sources[1],
+    ),
+)
+
+DELHI = replace(
+    BENGALURU,
+    name="delhi",
+    main_kmh=30,
+    side_kmh=19.5,
+    sources=(
+        # New Delhi: 10 km took 24 min on average in 2025, which is 25 km/h.
+        "https://www.tomtom.com/traffic-index/city/new-delhi",
+        BENGALURU.sources[1],
+    ),
+)
+
 LONDON = CityProfile(
     name="london",
     country="United Kingdom",
@@ -54,4 +79,4 @@ LONDON = CityProfile(
     ),
 )
 
-PROFILES = {p.name: p for p in (BENGALURU, LONDON)}
+PROFILES = {p.name: p for p in (MUMBAI, DELHI, BENGALURU, LONDON)}

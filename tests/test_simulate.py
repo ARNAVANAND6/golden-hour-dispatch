@@ -146,5 +146,7 @@ def test_profile_grid_speed_is_near_the_published_average(profile):
         a, b = ((rng.randrange(10), rng.randrange(10)) for _ in range(2))
         minutes += g.route(f"{a[0]},{a[1]}", f"{b[0]},{b[1]}").minutes
         km += 0.8 * (abs(a[0] - b[0]) + abs(a[1] - b[1]))
-    published = {"bengaluru": 16.6, "london": 17.0}[profile.name]
+    published = {"mumbai": 20.8, "delhi": 25.0, "bengaluru": 16.6, "london": 17.0}[
+        profile.name
+    ]
     assert km / minutes * 60 == pytest.approx(published, rel=0.1)
