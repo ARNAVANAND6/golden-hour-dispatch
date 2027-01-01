@@ -10,7 +10,7 @@ while in 2025 an average 10 km drive took [36 minutes in Bengaluru](https://www.
 [29 in Mumbai](https://www.tomtom.com/traffic-index/city/mumbai) and
 [24 in Delhi](https://www.tomtom.com/traffic-index/city/new-delhi).
 City profiles hold everything local, so the same engine works for other countries. London
-is included as the example from abroad.
+and New York are included as examples from abroad.
 
 ## What works today
 
@@ -20,7 +20,7 @@ is included as the example from abroad.
 - Hospital choice by free beds and service, such as trauma or cardiac
 - Simulation of whole days of calls, including queues, busy crews and full hospitals
 - City profiles with sources for speeds, targets and crew mix: Mumbai, Delhi, Bengaluru
-  (default) and London
+  (default), London and New York
 - Three dispatch policies, compared on identical calls
 - A command line tool for single dispatches, simulations and policy comparisons
 
@@ -76,9 +76,16 @@ The same rule wins in all three Indian cities. P1 calls with the same settings:
 All three use the same grid, calls and crews, so the gaps between them come only from
 traffic speed.
 
-With the London profile the gain for P1 is smaller (mean 10.6 to 10.1 min), and the mean
-over all calls gets worse (8.4 to 9.1 min). Advanced crews are less scarce there, so
-holding them back is not clearly worth it.
+Abroad the trade-off is less clear:
+
+| City (target) | P1 mean, nearest | P1 mean, reserve | P1 in target, nearest | P1 in target, reserve | All calls mean, nearest | All calls mean, reserve |
+|---|---:|---:|---:|---:|---:|---:|
+| London (15 min) | 10.6 min | 10.1 min | 77.8% | 80.9% | 8.4 min | 9.1 min |
+| New York (8 min) | 9.3 min | 8.9 min | 51.5% | 49.1% | 7.4 min | 8.2 min |
+
+These profiles assume 30% of crews are advanced, against one in six in India. Advanced
+crews are less scarce, so holding them back gains less and slows the average call. In New
+York it even lowers the share of P1 calls reached within the strict 8-minute target.
 
 ## How many ambulances are enough?
 
@@ -96,7 +103,7 @@ The same 2,421 calls over 30 days in the Bengaluru profile, using the nearest ru
 The big steps come when an advanced crew is added, not just any crew.
 
 These cities use a made-up 10 by 10 street grid with typical local speeds. Call volume, the
-mix of priorities, base locations and London's crew mix are assumptions. Read the results
+mix of priorities, base locations and the London and New York crew mix are assumptions. Read the results
 as a comparison between rules, not as a forecast for any city.
 
 ## How it works

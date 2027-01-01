@@ -79,4 +79,22 @@ LONDON = CityProfile(
     ),
 )
 
-PROFILES = {p.name: p for p in (MUMBAI, DELHI, BENGALURU, LONDON)}
+NEW_YORK = CityProfile(
+    name="new-york",
+    country="United States",
+    main_kmh=22.9,
+    side_kmh=14.9,
+    target_minutes=8,
+    target_note="NFPA 1710 objective: an advanced crew arrives within 8 minutes",
+    advanced_share=0.3,  # assumption
+    sources=(
+        # 10 km took 31 min 35 s on average in 2025, which is 19.0 km/h.
+        "https://www.tomtom.com/traffic-index/city/new-york",
+        (
+            "https://www.iaff.org/wp-content/uploads/"
+            "English_Version_-_NFPA_1710_standards_DFSR_Summary_2022_new.pdf"
+        ),
+    ),
+)
+
+PROFILES = {p.name: p for p in (MUMBAI, DELHI, BENGALURU, LONDON, NEW_YORK)}
