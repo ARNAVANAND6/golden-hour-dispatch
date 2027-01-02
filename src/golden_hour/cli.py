@@ -8,6 +8,7 @@ import random
 import sys
 from pathlib import Path
 
+from .citymap import CityMap, load_map
 from .dispatch import Ambulance, Emergency, Hospital, NoAssignmentError, assign
 from .graph import RoadGraph
 from .profiles import PROFILES
@@ -42,23 +43,34 @@ def plan(args: argparse.Namespace) -> None:
     print(f"Total driving time: {result.travel_minutes:.1f} min")
 
 
-def one_run(args: argparse.Namespace, policy: Policy, seed: int) -> Report:
+def choose_area(args: argparse.Namespace) -> CityMap:
+    city = PROFILES[args.city]
+    if args.map == "real":
+        return load_map(city)
+    graph = grid_city(args.size, profile=city)
+    return CityMap(graph, tuple(graph.nodes), tuple(place_hospitals(args.size)), "Made-up grid")
+
+
+def one_run(args: argparse.Namespace, area: CityMap, policy: Policy, seed: int) -> Report:
     city = PROFILES[args.city]
     # Separate generators, so changing the fleet size leaves the calls the same.
-    calls = daily_calls(args.size, args.calls, random.Random(seed), args.days)
-    fleet = place_fleet(
-        args.size, args.ambulances, random.Random(f"fleet-{seed}"), city.advanced_share
+    calls = daily_calls(
+        area.nodes, args.calls, random.Random(seed), args.days, services=args.map == "grid"
     )
-    graph = grid_city(args.size, profile=city)
-    return simulate(graph, calls, fleet, place_hospitals(args.size), policy=policy)
+    fleet = place_fleet(
+        area.nodes, args.ambulances, random.Random(f"fleet-{seed}"), city.advanced_share
+    )
+    return simulate(area.graph, calls, fleet, list(area.hospitals), policy=policy)
 
 
 def run_simulation(args: argparse.Namespace) -> None:
     city = PROFILES[args.city]
     target = city.target_minutes if args.target is None else args.target
-    report = one_run(args, POLICIES[args.policy], args.seed)
+    area = choose_area(args)
+    report = one_run(args, area, POLICIES[args.policy], args.seed)
     total = len(report.trips) + len(report.unserved)
-    print(f"City: {city.name}, {city.country} (made-up street grid, typical local speeds)")
+    print(f"City: {city.name}, {city.country}")
+    print(f"Map: {area.source}")
     print(f"Calls: {total} over {args.days} day(s), {len(report.unserved)} unserved")
     if not report.trips:
         return
@@ -72,12 +84,13 @@ def compare(args: argparse.Namespace) -> None:
     """Run every policy on the same seeds, so they face identical calls and fleets."""
     city = PROFILES[args.city]
     target = city.target_minutes if args.target is None else args.target
+    area = choose_area(args)
     print(f"{args.runs} runs of {args.days} day(s), {args.ambulances} ambulances, {city.name}")
     print("Priority 1 is life-threatening. Times in minutes.")
     print(f"{'policy':<10}{'P1 mean':>9}{'P1 p90':>9}{f'P1 in {target:g}':>10}{'all mean':>10}"
           f"{'P3 mean':>9}")
     for policy in POLICIES.values():
-        runs = [one_run(args, policy, args.seed + i) for i in range(args.runs)]
+        runs = [one_run(args, area, policy, args.seed + i) for i in range(args.runs)]
         pooled = Report(
             tuple(t for r in runs for t in r.trips), tuple(c for r in runs for c in r.unserved)
         )
@@ -108,10 +121,11 @@ def main(argv: list[str] | None = None) -> int:
 
     shared = argparse.ArgumentParser(add_help=False)
     shared.add_argument("--city", choices=PROFILES, default="bengaluru")
-    shared.add_argument("--ambulances", type=positive_int, default=12)
+    shared.add_argument("--ambulances", type=positive_int, default=20)
     shared.add_argument("--calls", type=float, default=80, help="average calls per day")
     shared.add_argument("--days", type=positive_int, default=7)
-    shared.add_argument("--size", type=positive_int, default=10, help="streets per side")
+    shared.add_argument("--map", choices=["real", "grid"], default="real")
+    shared.add_argument("--size", type=positive_int, default=10, help="grid streets per side")
     shared.add_argument("--target", type=float, help="response target in minutes")
     shared.add_argument("--seed", type=int, default=0)
 
