@@ -15,6 +15,7 @@ and New York are included as examples from abroad.
 ## What works today
 
 - Directed road graph with one-way streets and per-road speeds
+- Real main roads and hospital locations for Mumbai, Delhi, Bengaluru, London and New York
 - A* routing, checked against plain Dijkstra on random graphs
 - Ambulance choice by crew level (basic or advanced life support) and availability
 - Hospital choice by free beds and service, such as trauma or cardiac
@@ -29,8 +30,8 @@ and New York are included as examples from abroad.
 ```bash
 pip install -e ".[dev]"
 golden-hour plan examples/small_city.json
-golden-hour simulate --city bengaluru --ambulances 12
-golden-hour compare --city london
+golden-hour simulate --city mumbai --ambulances 20
+golden-hour compare --city delhi
 pytest
 ```
 
@@ -42,7 +43,7 @@ Hospital: Campus Trauma Centre (7.1 min) via market > station > campus
 Total driving time: 12.1 min
 ```
 
-The example city is made up. It is not real hospital or ambulance data.
+That example is a tiny made-up city. The other two commands use the real maps.
 
 ## Which dispatch rule works best?
 
@@ -51,79 +52,91 @@ The example city is made up. It is not real hospital or ambulance data.
 - **reserve**: priority queue, and a patient who does not need an advanced life support crew
   gets a basic one unless that takes over 10 minutes longer.
 
-Pooled over 20 random seeds of 7 days each, with 12 ambulances and about 80 calls a day
-(`golden-hour compare`). P1 means life-threatening and P3 means the call can safely wait.
+Each row pools 20 random seeds of 7 days, with 20 ambulances and about 80 calls a day on the
+real street map (`golden-hour compare --city NAME`). P1 means life-threatening. The target is
+20 minutes in India, 15 in London and 8 in New York.
 
-| Bengaluru profile | P1 mean | P1 90th percentile | P1 within 20 min | All calls mean | P3 mean |
-|---|---:|---:|---:|---:|---:|
-| nearest | 18.9 min | 45.6 min | 73.7% | 11.6 min | 7.4 min |
-| priority | 17.4 min | 41.0 min | 73.9% | 11.6 min | 7.4 min |
-| reserve | 15.4 min | 31.2 min | 78.4% | 11.1 min | 8.0 min |
-
-Jumping the queue alone helps little, because P1 patients mostly wait for one of the few
-advanced crews. Keeping those crews free cuts the P1 90th percentile by about a third and
-costs P3 patients about half a minute. Penalties from 5 to 30 minutes, tried on separate
-seeds, all beat no penalty, with little gain beyond 10.
-
-The same rule wins in all three Indian cities. P1 calls with the same settings:
-
-| City | Mean, nearest | Mean, reserve | Within 20 min, nearest | Within 20 min, reserve |
-|---|---:|---:|---:|---:|
-| Mumbai | 14.2 min | 11.8 min | 83.0% | 88.2% |
-| Delhi | 11.7 min | 9.5 min | 86.9% | 92.4% |
-| Bengaluru | 18.9 min | 15.4 min | 73.7% | 78.4% |
-
-All three use the same grid, calls and crews, so the gaps between them come only from
-traffic speed.
-
-Abroad the trade-off is less clear:
-
-| City (target) | P1 mean, nearest | P1 mean, reserve | P1 in target, nearest | P1 in target, reserve | All calls mean, nearest | All calls mean, reserve |
+| City | P1 mean, nearest | P1 mean, reserve | P1 in target, nearest | P1 in target, reserve | All calls mean, nearest | All calls mean, reserve |
 |---|---:|---:|---:|---:|---:|---:|
-| London (15 min) | 10.6 min | 10.1 min | 77.8% | 80.9% | 8.4 min | 9.1 min |
-| New York (8 min) | 9.3 min | 8.9 min | 51.5% | 49.1% | 7.4 min | 8.2 min |
+| Mumbai | 16.0 min | 14.8 min | 73.1% | 76.5% | 10.5 min | 10.4 min |
+| Delhi | 11.6 min | 10.8 min | 84.6% | 87.5% | 7.7 min | 7.8 min |
+| Bengaluru | 20.9 min | 19.6 min | 61.9% | 63.9% | 13.7 min | 13.5 min |
+| London | 11.1 min | 11.0 min | 76.4% | 77.2% | 9.0 min | 9.7 min |
+| New York | 11.9 min | 11.8 min | 37.9% | 35.0% | 9.6 min | 10.2 min |
 
-These profiles assume 30% of crews are advanced, against one in six in India. Advanced
-crews are less scarce, so holding them back gains less and slows the average call. In New
-York it even lowers the share of P1 calls reached within the strict 8-minute target.
+- **reserve** gets to P1 patients sooner in all three Indian cities, at almost no cost to
+  the average call. P1 patients often need one of the few advanced crews, so it pays to keep
+  those free.
+- **priority** alone barely differs from nearest here (Mumbai P1 mean 15.8 min), because with
+  20 crews there is rarely a queue to jump. With 15 crews in Bengaluru it cuts the P1 mean
+  from 38.5 to 34.4 minutes.
+- In London and New York, reserve slows the average call for little gain. Those profiles
+  assume 30% of crews are advanced, against one in six in India, so they are less scarce. In
+  New York it even lowers the share reached within the strict 8-minute target.
 
 ## How many ambulances are enough?
 
-The same 2,421 calls over 30 days in the Bengaluru profile, using the nearest rule
+The same 2,405 calls over 30 days in Bengaluru with the nearest rule
 (`golden-hour simulate --ambulances N --days 30`):
 
 | Ambulances (advanced) | Mean response | 90th percentile | Within 20 min |
 |---:|---:|---:|---:|
-| 8 (1) | 53.8 min | 152.1 min | 70.5% |
-| 10 (2) | 14.2 min | 27.7 min | 84.5% |
-| 12 (2) | 12.4 min | 21.8 min | 88.0% |
-| 15 (2) | 11.2 min | 20.5 min | 90.0% |
-| 18 (3) | 7.1 min | 13.3 min | 96.2% |
+| 15 (2) | 22.0 min | 39.3 min | 66.9% |
+| 20 (3) | 14.9 min | 29.2 min | 77.4% |
+| 30 (5) | 10.4 min | 20.4 min | 89.6% |
+| 40 (7) | 8.7 min | 17.6 min | 92.7% |
 
-The big steps come when an advanced crew is added, not just any crew.
+Doubling from 15 to 30 more than halves the mean. The next 10 save under two minutes.
 
-These cities use a made-up 10 by 10 street grid with typical local speeds. Call volume, the
-mix of priorities, base locations and the London and New York crew mix are assumptions. Read the results
-as a comparison between rules, not as a forecast for any city.
+These are comparisons between rules, not forecasts for the real services. Roads, hospital
+locations and average speeds are real. Call volume and locations, the mix of priorities,
+ambulance bases, free beds, and the London and New York crew mix are assumptions.
+
+## Map data
+
+Each map covers a central area about 10 to 14 km across, with 1,700 to 3,500 junctions. The
+roads and hospital locations come from [Overture Maps](https://docs.overturemaps.org/attribution), release
+2026-12-16.0, and are **© OpenStreetMap contributors, available under the
+[Open Database License](https://www.openstreetmap.org/copyright)**. The map files in
+`src/golden_hour/maps` stay under that licence.
+
+To rebuild them, or after adding a city to `tools/fetch_maps.py`:
+
+```bash
+pip install -e ".[maps]"
+python tools/fetch_maps.py 2026-12-16.0 mumbai
+```
+
+The import reads only the parts of the public files that overlap the city. It then cuts roads
+at junctions, applies one-way rules, keeps the largest area where every place can reach every
+other, and merges pieces of the same road. Speeds by road type are scaled so that an average
+trip matches the city's published speed.
 
 ## How it works
 
-One reverse search from the patient gives the arrival time of every ambulance at once,
-so the cost does not grow with one full search per vehicle. One forward search does the
-same for hospitals. The ambulance leg and the hospital leg share only the patient's
-location, so picking the fastest of each also gives the lowest total driving time.
+For a single dispatch, one reverse search from the patient gives the arrival time of every
+ambulance at once, and one forward search does the same for hospitals. The two legs share
+only the patient's location, so picking the fastest of each also gives the lowest total
+driving time.
 
 A* uses the straight-line distance at the fastest speed in the network. That estimate is
-never too high, so the route it returns is still the fastest one.
+never too high, so its route is still the fastest. Over 200 random trips it visited 48% fewer
+junctions than Dijkstra in Mumbai, 38% fewer in Delhi and 42% fewer in Bengaluru.
+
+A simulation does not search per call at all. Every drive starts or ends at a base or a
+hospital, so one search from each of those at the start covers every later lookup.
 
 The simulation keeps a heap of events: a call arrives, a crew returns to base, a bed frees
-up. After each event it tries the waiting calls, in the order the policy sets. A call that needs something
-unavailable, such as an advanced crew, does not hold up the calls behind it.
+up. After each event it tries the waiting calls, in the order the policy sets. A call that
+needs something unavailable, such as an advanced crew, does not hold up the calls behind it.
 
 ## Limits
 
 - Travel times use fixed all-day average speeds for ordinary traffic. Rush hour, live
   traffic and sirens are not modelled.
+- Only main roads are mapped, so the last stretch along small streets is not counted, and
+  turn restrictions are ignored.
+- The hospitals were picked by hand. Whether each takes emergencies at all hours is unchecked.
 - A basic crew is never sent ahead to start care while an advanced crew is on its way.
 - Crews take a new call only after returning to base.
 - Time on scene, handover time and bed stay are fixed values.
@@ -131,5 +144,4 @@ unavailable, such as an advanced crew, does not hold up the calls behind it.
 
 ## Planned
 
-- Road import from OpenStreetMap
 - HTTP API and live map
