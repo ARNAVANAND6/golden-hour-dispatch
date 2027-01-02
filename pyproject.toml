@@ -11,12 +11,16 @@ requires-python = ">=3.11"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
+maps = ["pyarrow>=17", "shapely>=2"]
 
 [project.scripts]
 golden-hour = "golden_hour.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+golden_hour = ["maps/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
