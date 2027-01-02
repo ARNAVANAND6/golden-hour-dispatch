@@ -12,10 +12,7 @@ from dataclasses import dataclass, replace
 class CityProfile:
     name: str
     country: str
-    # The split between main roads and side streets is an assumption. It is set so that
-    # driving on a mix of both is close to the published city average.
-    main_kmh: float
-    side_kmh: float
+    average_kmh: float  # ordinary traffic, averaged over the whole day
     target_minutes: float
     target_note: str
     advanced_share: float
@@ -25,8 +22,7 @@ class CityProfile:
 BENGALURU = CityProfile(
     name="bengaluru",
     country="India",
-    main_kmh=20,
-    side_kmh=13,
+    average_kmh=16.6,
     target_minutes=20,
     target_note="National Ambulance Services standard, with a longer-term aim of 10 minutes",
     # One advanced crew per 5 lakh people and one basic crew per 1 lakh.
@@ -43,8 +39,7 @@ BENGALURU = CityProfile(
 MUMBAI = replace(
     BENGALURU,
     name="mumbai",
-    main_kmh=25,
-    side_kmh=16.3,
+    average_kmh=20.8,
     sources=(
         # 10 km took 28 min 51 s on average in 2025, which is 20.8 km/h.
         "https://www.tomtom.com/traffic-index/city/mumbai",
@@ -55,8 +50,7 @@ MUMBAI = replace(
 DELHI = replace(
     BENGALURU,
     name="delhi",
-    main_kmh=30,
-    side_kmh=19.5,
+    average_kmh=25.0,
     sources=(
         # New Delhi: 10 km took 24 min on average in 2025, which is 25 km/h.
         "https://www.tomtom.com/traffic-index/city/new-delhi",
@@ -67,8 +61,7 @@ DELHI = replace(
 LONDON = CityProfile(
     name="london",
     country="United Kingdom",
-    main_kmh=20.5,
-    side_kmh=13.5,
+    average_kmh=17.0,
     target_minutes=15,
     target_note="NHS England standard: 90% of Category 1 calls within 15 minutes",
     advanced_share=0.3,  # assumption
@@ -82,8 +75,7 @@ LONDON = CityProfile(
 NEW_YORK = CityProfile(
     name="new-york",
     country="United States",
-    main_kmh=22.9,
-    side_kmh=14.9,
+    average_kmh=19.0,
     target_minutes=8,
     target_note="NFPA 1710 objective: an advanced crew arrives within 8 minutes",
     advanced_share=0.3,  # assumption

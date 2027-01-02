@@ -8,8 +8,8 @@ from itertools import count
 from math import ceil
 from statistics import fmean
 
-from .dispatch import Ambulance, Emergency, Hospital, NoAssignmentError, assign
-from .graph import RoadGraph
+from .dispatch import Ambulance, Emergency, Hospital, NoAssignmentError, choose
+from .graph import NoRouteError, RoadGraph
 
 
 @dataclass(frozen=True)
@@ -33,7 +33,7 @@ class Policy:
 
     name: str
     priority_queue: bool = False  # serve waiting calls by priority instead of arrival
-    advanced_penalty: float = 0  # see dispatch.assign
+    advanced_penalty: float = 0  # see dispatch.choose
 
 
 NEAREST = Policy("nearest")
@@ -108,6 +108,16 @@ def simulate(
 
     crews = {a.id: a for a in ambulances}
     beds = {h.id: h for h in hospitals}
+    # Every drive starts or ends at a base or a hospital, so a few searches up front cover them
+    # all, however many calls there are.
+    from_base = {node: graph.minutes_from(node) for node in {a.node for a in ambulances}}
+    to_hospital = {node: graph.minutes_to(node) for node in {h.node for h in hospitals}}
+    from_hospital = {node: graph.minutes_from(node) for node in to_hospital}
+    for start, times in from_hospital.items():
+        for base in from_base:
+            if base not in times:
+                raise NoRouteError(f"crews cannot return from {start!r} to {base!r}")
+
     waiting: list[Call] = []
     trips: list[Trip] = []
 
@@ -122,22 +132,19 @@ def simulate(
         schedule(call.minute, 1, "call", call)
 
     def dispatch(call: Call, now: float) -> bool:
+        patient = call.emergency.node
+        inbound = {base: t[patient] for base, t in from_base.items() if patient in t}
+        outbound = {node: t[patient] for node, t in to_hospital.items() if patient in t}
         try:
-            plan = assign(
-                graph,
-                call.emergency,
-                list(crews.values()),
-                list(beds.values()),
+            crew, hospital = choose(
+                call.emergency, crews.values(), beds.values(), inbound, outbound,
                 policy.advanced_penalty,
             )
         except NoAssignmentError:
             return False
-        crew, hospital = plan.ambulance, plan.hospital
-        reached_patient = now + plan.to_patient.minutes
-        reached_hospital = reached_patient + timings.on_scene + plan.to_hospital.minutes
-        crew_free = (
-            reached_hospital + timings.handover + graph.route(hospital.node, crew.node).minutes
-        )
+        reached_patient = now + inbound[crew.node]
+        reached_hospital = reached_patient + timings.on_scene + outbound[hospital.node]
+        crew_free = reached_hospital + timings.handover + from_hospital[hospital.node][crew.node]
         crews[crew.id] = replace(crew, available=False)
         beds[hospital.id] = replace(hospital, beds=hospital.beds - 1)
         schedule(crew_free, 0, "crew", crew.id)

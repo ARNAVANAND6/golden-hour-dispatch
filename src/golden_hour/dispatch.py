@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 from .graph import RoadGraph, Route
@@ -48,32 +49,30 @@ class NoAssignmentError(Exception):
     """No suitable ambulance or hospital can serve the emergency."""
 
 
-def assign(
-    graph: RoadGraph,
+def choose(
     emergency: Emergency,
-    ambulances: list[Ambulance],
-    hospitals: list[Hospital],
+    ambulances: Iterable[Ambulance],
+    hospitals: Iterable[Hospital],
+    inbound: Mapping[str, float],
+    outbound: Mapping[str, float],
     advanced_penalty: float = 0,
-) -> Assignment:
+) -> tuple[Ambulance, Hospital]:
     """Pick the fastest suitable ambulance, then the fastest suitable hospital.
 
-    The two legs share only the patient's location, so choosing each one
-    separately also gives the lowest total travel time.
+    inbound maps places to minutes until the patient, outbound to minutes from the patient.
+    The two legs share only the patient's location, so choosing each one separately also
+    gives the lowest total travel time.
 
     advanced_penalty is how many minutes longer a patient who does not need an advanced crew
     may wait for a basic one, so that the advanced crew stays free.
     """
-    suitable = [
-        a for a in ambulances if a.available and (a.advanced or not emergency.needs_advanced)
+    crews = [
+        a
+        for a in ambulances
+        if a.available and a.node in inbound and (a.advanced or not emergency.needs_advanced)
     ]
-    if not suitable:
-        raise NoAssignmentError("no suitable ambulance is free")
-    inbound = graph.minutes_to(emergency.node)
-    crews = [a for a in suitable if a.node in inbound]
     if not crews:
-        raise NoAssignmentError("no suitable ambulance can reach the patient")
-
-    outbound = graph.minutes_from(emergency.node)
+        raise NoAssignmentError("no suitable ambulance is free and able to reach the patient")
     options = [
         h
         for h in hospitals
@@ -89,8 +88,25 @@ def assign(
         # On a tie, still keep advanced crews free for patients who need them.
         return inbound[a.node] + (advanced_penalty if wasted else 0), a.advanced, a.id
 
-    crew = min(crews, key=crew_cost)
-    hospital = min(options, key=lambda h: (outbound[h.node], h.id))
+    return min(crews, key=crew_cost), min(options, key=lambda h: (outbound[h.node], h.id))
+
+
+def assign(
+    graph: RoadGraph,
+    emergency: Emergency,
+    ambulances: list[Ambulance],
+    hospitals: list[Hospital],
+    advanced_penalty: float = 0,
+) -> Assignment:
+    """Plan one dispatch, with full routes. See choose for the rules."""
+    crew, hospital = choose(
+        emergency,
+        ambulances,
+        hospitals,
+        graph.minutes_to(emergency.node),
+        graph.minutes_from(emergency.node),
+        advanced_penalty,
+    )
     return Assignment(
         crew,
         hospital,

@@ -36,6 +36,10 @@ class RoadGraph:
     def __contains__(self, node: str) -> bool:
         return node in self._pos
 
+    @property
+    def nodes(self) -> list[str]:
+        return list(self._pos)
+
     def add_node(self, node: str, lat: float, lon: float) -> None:
         if node in self._pos:
             raise ValueError(f"duplicate node {node!r}")

@@ -3,8 +3,8 @@ import random
 
 import pytest
 
-from golden_hour.dispatch import Ambulance, Emergency, Hospital
-from golden_hour.graph import RoadGraph
+from golden_hour.dispatch import Ambulance, Emergency, Hospital, assign
+from golden_hour.graph import NoRouteError, RoadGraph
 from golden_hour.profiles import PROFILES
 from golden_hour.simulate import NEAREST, PRIORITY, Call, Timings, simulate
 from golden_hour.synthetic import (
@@ -106,7 +106,9 @@ def test_rejects_duplicate_ids(road):
 def test_crews_and_beds_are_never_double_booked():
     rng = random.Random(7)
     hospitals = [Hospital("h", "3,3", 4, frozenset({"trauma", "cardiac"}))]
-    report = simulate(grid_city(6), daily_calls(6, 80, rng), place_fleet(6, 4, rng), hospitals)
+    city = grid_city(6)
+    calls, fleet = daily_calls(city.nodes, 80, rng), place_fleet(city.nodes, 4, rng)
+    report = simulate(city, calls, fleet, hospitals)
     assert not report.unserved
     by_crew: dict[str, list] = {}
     for t in report.trips:
@@ -123,15 +125,16 @@ def test_crews_and_beds_are_never_double_booked():
 def test_same_seed_gives_same_day():
     def run(seed):
         rng = random.Random(seed)
-        fleet, calls = place_fleet(8, 5, rng), daily_calls(8, 60, rng)
-        return simulate(grid_city(8), calls, fleet, place_hospitals(8))
+        city = grid_city(8)
+        fleet, calls = place_fleet(city.nodes, 5, rng), daily_calls(city.nodes, 60, rng)
+        return simulate(city, calls, fleet, place_hospitals(8))
 
     assert run(1) == run(1)
     assert run(1) != run(2)
 
 
 def test_call_volume_and_daily_shape():
-    calls = daily_calls(10, 100, random.Random(0), days=200)
+    calls = daily_calls(["a", "b"], 100, random.Random(0), days=200)
     assert len(calls) / 200 == pytest.approx(100, rel=0.03)
     evening = sum(18 <= c.minute / 60 % 24 < 19 for c in calls) / len(calls)
     assert evening == pytest.approx(HOURLY_WEIGHTS[18] / sum(HOURLY_WEIGHTS), rel=0.1)
@@ -146,7 +149,29 @@ def test_profile_grid_speed_is_near_the_published_average(profile):
         a, b = ((rng.randrange(10), rng.randrange(10)) for _ in range(2))
         minutes += g.route(f"{a[0]},{a[1]}", f"{b[0]},{b[1]}").minutes
         km += 0.8 * (abs(a[0] - b[0]) + abs(a[1] - b[1]))
-    published = {
-        "mumbai": 20.8, "delhi": 25.0, "bengaluru": 16.6, "london": 17.0, "new-york": 19.0
-    }[profile.name]
-    assert km / minutes * 60 == pytest.approx(published, rel=0.1)
+    assert km / minutes * 60 == pytest.approx(profile.average_kmh, rel=0.1)
+
+
+def test_first_trip_matches_a_single_dispatch_plan():
+    """The simulation looks travel times up in advance; they must equal the planned routes."""
+    rng = random.Random(3)
+    city = grid_city(7)
+    fleet = place_fleet(city.nodes, 5, rng)
+    hospitals = place_hospitals(7)
+    for call in daily_calls(city.nodes, 20, rng):
+        plan = assign(city, call.emergency, fleet, hospitals)
+        (trip,) = simulate(city, [call], fleet, hospitals, TIMES).trips
+        assert (trip.ambulance_id, trip.hospital_id) == (plan.ambulance.id, plan.hospital.id)
+        assert trip.response_minutes == pytest.approx(plan.to_patient.minutes)
+        assert trip.reached_hospital - trip.reached_patient == pytest.approx(
+            plan.to_hospital.minutes + TIMES.on_scene
+        )
+
+
+def test_rejects_hospital_crews_cannot_return_from():
+    g = RoadGraph()
+    g.add_node("base", 0, 0)
+    g.add_node("hospital", 0, 0.01)
+    g.add_road("base", "hospital", 30, oneway=True)
+    with pytest.raises(NoRouteError, match="return"):
+        simulate(g, [], [Ambulance("a", "base")], [Hospital("h", "hospital", 1)])
